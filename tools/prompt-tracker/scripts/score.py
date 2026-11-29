@@ -170,12 +170,13 @@ class Scorer:
         return task
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--project', required=True); parser.add_argument('--config', required=True)
     parser.add_argument('--output', required=True); parser.add_argument('--env')
     parser.add_argument('--database', default=str(DEFAULT_DB)); parser.add_argument('--dry-run', action='store_true')
-    args = parser.parse_args()
+    parser.add_argument('--local-run-id', help='Only score captures imported by this local run.')
+    args = parser.parse_args(argv)
     config = json.loads(Path(args.config).read_text())
     if not isinstance(config,dict) or not isinstance(config.get('comparisons',{}),dict):
         raise ValueError('Scorer configuration and comparisons must be JSON objects.')
@@ -193,6 +194,8 @@ def main():
     prompts = {p['id']: p for p in workspace['prompts'] if p['projectId'] == args.project}
     jobs = []
     for answer in workspace['answers']:
+        if args.local_run_id and answer.get('localRunId') != args.local_run_id:
+            continue
         prompt = prompts.get(answer['promptId']) if answer['projectId'] == args.project else None
         if not prompt or prompt['group'] != 'Comparison' or answer['status'] != 'Captured':
             continue
