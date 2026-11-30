@@ -5,7 +5,7 @@ import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {load} from 'cheerio';
 import robotsParser from 'robots-parser';
-import {EMBEDDING_MODEL, EMBEDDING_DIMENSIONS} from '../src/inventory-store.mjs';
+import {EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, domainHost} from '../src/inventory-store.mjs';
 
 const USER_AGENT = 'SuperMarketersInventory/1.0';
 const MAX_BYTES = 2_000_000;
@@ -90,6 +90,33 @@ export async function embedPage(page, key) {
   return result.data[0].embedding;
 }
 
+async function readRobotsPolicy(host, get) {
+  const robotsURL = `https://${host}/robots.txt`;
+  const robots = await get(robotsURL);
+  if (robots.status !== 200 && robots.status !== 404) {
+    throw Error('Cannot establish robots policy: HTTP ' + robots.status + '.');
+  }
+  const policy = robotsParser(robotsURL, robots.status === 200 ? robots.body : '');
+  if (policy.getCrawlDelay(USER_AGENT) > 0) {
+    throw Error('This site requests a crawl delay; paced crawling is not supported yet.');
+  }
+  const allowed = url => {
+    const check = new URL(url);
+    check.hostname = host;
+    return policy.isAllowed(check.href, USER_AGENT) !== false;
+  };
+  return {policy, allowed};
+}
+
+export async function fetchCitedPage(value, {request = publicRequest} = {}) {
+  const host = domainHost(new URL(value).hostname);
+  const url = scopedURL(value, host);
+  const get = (target, allowed) => request(target, host, 0, allowed);
+  const {allowed} = await readRobotsPolicy(host, get);
+  if (!allowed(url)) throw Error('Blocked by robots.txt.');
+  return parsePage(await get(url, allowed));
+}
+
 export async function refreshInventory(store, domainId, {request=publicRequest,embed,key,maxPages=200,signal}={}) {
   if (!Number.isInteger(maxPages)||maxPages<1||maxPages>1000) throw Error('maxPages must be between 1 and 1000.');
   const domain=store.domain(domainId); if (!domain) throw Error('Unknown domain.');
@@ -102,12 +129,7 @@ export async function refreshInventory(store, domainId, {request=publicRequest,e
   const issues=[];let fetched=0,indexed=0;
   try {
     const origin=`https://${domain.host}`;
-    const robots=await get(origin+'/robots.txt');
-    if (robots.status!==200 && robots.status!==404) throw Error('Cannot establish robots policy: HTTP '+robots.status+'.');
-    const policy=robotsParser(origin+'/robots.txt',robots.status===200?robots.body:'');
-    const allowed=url=>{const check=new URL(url);check.hostname=domain.host;return policy.isAllowed(check.href,USER_AGENT)!==false;};
-    const delay=policy.getCrawlDelay(USER_AGENT)||0;
-    if (delay>0) throw Error('This site requests a crawl delay; paced crawling is not supported yet.');
+    const {policy,allowed}=await readRobotsPolicy(domain.host,get);
     const maps=[...policy.getSitemaps(),origin+'/sitemap.xml',origin+'/sitemap_index.xml',origin+'/wp-sitemap.xml'];
     const requiredMaps=new Set(policy.getSitemaps());
     const seen=new Set(), urls=new Set();let found=false;

@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {inventoryStore,domainHost,pageURL,citationCounts,EMBEDDING_DIMENSIONS} from '../src/inventory-store.mjs';
 import {sourceOwner,registeredDomain} from '../src/lib/source-ownership.mjs';
 import {parseCSV} from '../src/lib/core.mjs';
-import {refreshInventory,parsePage,embeddingInput,scopedURL,isPublicIP,publicRequest} from '../scripts/inventory-crawl.mjs';
+import {refreshInventory,fetchCitedPage,parsePage,embeddingInput,scopedURL,isPublicIP,publicRequest} from '../scripts/inventory-crawl.mjs';
 
 const vector=()=>Array(EMBEDDING_DIMENSIONS).fill(0.1);
 function setup(t) {
@@ -119,6 +119,33 @@ test('robots denial is visible, unsafe XML and empty content are not indexed',as
  const xml=async url=>new URL(url).pathname==='/sitemap.xml'?{url,status:200,body:'<!DOCTYPE x [<!ENTITY x "bad">]><urlset/>'}:request(url);
  await assert.rejects(refreshInventory(store,domain.id,{request:xml,embed:async()=>vector()}),/No usable sitemap/);
  assert.throws(()=>parsePage({url:'https://example.com/',status:200,type:'text/html',body:'<script>app()</script>'}),/No readable/);
+});
+
+test('cited page preview fetches only robots and the selected page', async()=>{
+ const urls=[], host='example.com';
+ const request=async(url, scope, redirects, allowed)=>{
+  assert.equal(scope,host);
+  assert.equal(redirects,0);
+  urls.push(url);
+  if(allowed)assert.equal(allowed(url),true);
+  return site()(url);
+ };
+ const page=await fetchCitedPage('https://example.com/product',{request});
+ assert.match(page.content,/Original product information/);
+ assert.doesNotMatch(page.content,/Navigation/);
+ assert.deepEqual(urls,['https://example.com/robots.txt','https://example.com/product']);
+});
+
+test('cited page preview uses the inventory URL and robots restrictions',async()=>{
+ for (const url of ['http://example.com/product','https://127.0.0.1/product','https://example.com:8443/product']) {
+  await assert.rejects(fetchCitedPage(url,{request:()=>assert.fail('Unsafe URL reached the network')}));
+ }
+ const urls=[];
+ await assert.rejects(fetchCitedPage('https://example.com/product',{request:async url=>{
+  urls.push(url);
+  return {url,status:200,body:'User-agent: *\nDisallow: /product'};
+ }}),/Blocked by robots/);
+ assert.deepEqual(urls,['https://example.com/robots.txt']);
 });
 
 test('public fetch guard rejects private and mapped IPs and unsafe domain inputs',()=>{
