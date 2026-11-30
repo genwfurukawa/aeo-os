@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {inventoryStore,domainHost,pageURL,citationCounts,EMBEDDING_DIMENSIONS} from '../src/inventory-store.mjs';
 import {sourceOwner,registeredDomain} from '../src/lib/source-ownership.mjs';
 import {parseCSV} from '../src/lib/core.mjs';
-import {refreshInventory,fetchCitedPage,parsePage,embeddingInput,scopedURL,isPublicIP,publicRequest} from '../scripts/inventory-crawl.mjs';
+import {refreshInventory,fetchCitedPage,fetchBrightDataPage,NoReadablePageError,parsePage,embeddingInput,scopedURL,isPublicIP,publicRequest} from '../scripts/inventory-crawl.mjs';
 
 const vector=()=>Array(EMBEDDING_DIMENSIONS).fill(0.1);
 function setup(t) {
@@ -146,6 +146,52 @@ test('cited page preview uses the inventory URL and robots restrictions',async()
   return {url,status:200,body:'User-agent: *\nDisallow: /product'};
  }}),/Blocked by robots/);
  assert.deepEqual(urls,['https://example.com/robots.txt']);
+});
+
+test('an unreadable direct preview can be retried with one explicit Bright Data render', async()=>{
+ const url='https://example.com/product';
+ const fetchShell=async target=>target.endsWith('/robots.txt')
+  ? {status:404,url:target,body:''}
+  : {status:200,url:target,type:'text/html',body:'<script>loadPage()</script>'};
+ await assert.rejects(fetchCitedPage(url,{request:fetchShell}),NoReadablePageError);
+ let providerCalls=0;
+ const render=target=>fetchBrightDataPage(target,{key:'test-key',zone:'test-zone',send:async(endpoint,options)=>{
+  providerCalls++;
+  assert.equal(endpoint,'https://api.brightdata.com/request');
+  assert.equal(options.headers.Authorization,'Bearer test-key');
+  assert.equal(options.redirect,'error');
+  assert.deepEqual(JSON.parse(options.body),{zone:'test-zone',url,format:'raw',render:true});
+  return new Response('<main><p>Rendered product details</p></main>',{headers:{'Content-Type':'text/html'}});
+ }});
+ const page=await fetchCitedPage(url,{
+  render,
+  request:async target=>{
+   assert.equal(target,'https://example.com/robots.txt');
+   return {status:404,url:target,body:''};
+  }
+ });
+ assert.equal(page.content,'Rendered product details');
+ assert.equal(providerCalls,1);
+});
+
+test('rendered previews reject disallowed citations before sending them to Bright Data', async()=>{
+ const render=()=>assert.fail('Disallowed URL reached the renderer');
+ await assert.rejects(fetchCitedPage('https://127.0.0.1/product',{
+  render,request:()=>assert.fail('Unsafe URL reached the network')
+ }));
+ await assert.rejects(fetchCitedPage('https://example.com/product',{render,request:async url=>({
+  status:200,url,body:'User-agent: *\nDisallow: /product'
+ })}),/Blocked by robots/);
+});
+
+test('Bright Data preview errors omit the response body and bound the rendered HTML size', async()=>{
+ const url='https://example.com/product';
+ await assert.rejects(fetchBrightDataPage(url,{
+  key:'secret-key',send:async()=>new Response('private provider response',{status:403})
+ }),error=>/Check your API key/.test(error.message)&&!/secret-key|private provider response/.test(error.message));
+ await assert.rejects(fetchBrightDataPage(url,{
+  key:'test-key',send:async()=>new Response('x'.repeat(2_000_001),{headers:{'Content-Type':'text/html'}})
+ }),/exceeds the 2 MB limit/);
 });
 
 test('public fetch guard rejects private and mapped IPs and unsafe domain inputs',()=>{

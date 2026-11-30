@@ -10,6 +10,7 @@ export default function SiteInventory({project,onProjectChange}:{project:Item;on
  const [competitor,setCompetitor]=useState(project.competitors[0]||''),[competitorDomain,setCompetitorDomain]=useState(''),[sourceFilter,setSourceFilter]=useState('All');
  const [fetchingSource,setFetchingSource]=useState('');
  const [sourceError,setSourceError]=useState('');
+ const [renderableSource,setRenderableSource]=useState('');
  const [page,setPage]=useState<Item|null>(null);const dialog=useRef<HTMLDialogElement>(null);
  async function reload(signal?:AbortSignal) {
   const params=new URLSearchParams({project:project.id,...(selected?{domain:selected}:{})});
@@ -42,14 +43,18 @@ export default function SiteInventory({project,onProjectChange}:{project:Item;on
  async function readPage(id:number) {
   try{const response=await fetch('/api/inventory?'+new URLSearchParams({project:project.id,page:String(id)}));const body=await response.json();if(!response.ok)throw Error(body.error);setPage(body.page);}catch(e:any){setError(e.message);}
  }
- async function fetchSource(url:string) {
-  setFetchingSource(url);setSourceError('');
+ async function fetchSource(url:string,rendered=false) {
+  setFetchingSource(url);setSourceError('');if(!rendered)setRenderableSource('');
   try {
    const response=await fetch('/api/inventory?'+new URLSearchParams({project:project.id}),{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceUrl:url})
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceUrl:url,rendered})
    });
    const body=await response.json();
-   if(!response.ok)throw Error(body.error||'Could not fetch the source page.');
+   if(!response.ok){
+    if(body.canRender===true)setRenderableSource(url);
+    throw Error(body.error||'Could not fetch the source page.');
+   }
+   setRenderableSource('');
    setPage({...body.page,preview:true});
   } catch(e) {
    setSourceError(e instanceof Error?e.message:'Could not fetch the source page.');
@@ -80,7 +85,9 @@ export default function SiteInventory({project,onProjectChange}:{project:Item;on
    <select aria-label='Source ownership filter' value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)}>{['All','First-party','Competitor','Third-party'].map(x=><option key={x}>{x}</option>)}</select></div>
    {sourceError&&<p role='alert' className='form-error'>{sourceError}</p>}
    {sources.length?<div className='table-wrap'><table><thead><tr><th>Source URL</th><th>Owner</th><th>Answers citing it</th><th>Actions</th></tr></thead><tbody>{sources.filter(s=>sourceFilter==='All'||s.kind===sourceFilter).map(s=><tr key={s.url}><td><a href={s.url} target='_blank' rel='noreferrer'>{s.url}</a></td><td>{s.kind}{s.name&&<small>{s.name}</small>}</td><td>{s.count}</td>
-    <td>{s.url.startsWith('https://')&&<button className='button ghost' disabled={!!fetchingSource} onClick={()=>fetchSource(s.url)}>{fetchingSource===s.url?'Fetching…':'Fetch page'}</button>}</td>
+    <td>{s.url.startsWith('https://')&&<button className='button ghost' disabled={!!fetchingSource} onClick={()=>fetchSource(s.url)}>{fetchingSource===s.url?'Fetching…':'Fetch page'}</button>}
+     {renderableSource===s.url&&<button className='button ghost' disabled={!!fetchingSource} onClick={()=>fetchSource(s.url,true)}>Try rendered page (paid)</button>}
+    </td>
    </tr>)}</tbody></table></div>:<p>No citation URLs yet. Collect or import answers to populate this list.</p>}
   </article>
   {page&&<dialog ref={dialog} className='inventory-dialog' onClose={()=>setPage(null)}><div className='modal-head'><h2>{page.title||(page.preview?'Source preview':'Saved page')}</h2><button aria-label='Close page' onClick={()=>dialog.current?.close()}>×</button></div><div className='evidence-body'>
