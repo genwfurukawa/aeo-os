@@ -64,9 +64,4 @@ Their weakness: <checks they fail, which your page could win on>
 Do this: <specific edits, e.g. "Add a 3-sentence answer under the H1 that names the price range">
 ```
 
-If the user has the **Competitor Site X-ray** Chrome extension (an optional,
-unpublished dev build), its CSV shows which buyer pages (pricing, vs,
-alternatives) each rival has and you lack. Read it if they share it. Nothing in
-this skill depends on it.
-
 Suggest `/audit-cluster` next, so one new page can win several questions at once.

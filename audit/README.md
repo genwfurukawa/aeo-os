@@ -45,12 +45,6 @@ Want to see it work first? Run `/audit-classify audit/example/gong` on the worke
 - Claude Code.
 - Logged-out private windows of ChatGPT and Perplexity, for the manual run. No API keys needed.
 - Optional: `PERPLEXITY_API_KEY` in `.env` to run Perplexity by script (`scripts/aeo_audit/`).
-- Optional: **Competitor Site X-ray by SuperMarketers**, a Chrome extension. In one click it
-  shows your site and your rivals' buyer pages (pricing, vs, alternatives) side by side,
-  marks each found or missing, and exports a CSV. It speeds up checks B2, B3 and B5 in step 6
-  and shows which rival pages exist before step 4. It is an unpublished dev build, not in the
-  Chrome Web Store: if you have it, load it at `chrome://extensions` (Developer mode, Load
-  unpacked). Nothing depends on it.
 
 ## The fundamentals, in five lines
 
