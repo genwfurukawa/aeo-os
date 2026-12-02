@@ -34,6 +34,9 @@ most of them directly:
 - **A5:** for every owned URL in `citation-map.csv` `sources` (if full URLs were
   logged), check the status code.
 - **B1 to B5:** fetch `<site>/sitemap.xml` (and child sitemaps) and search the URLs.
+  If the user exported a CSV from the Competitor Site X-ray extension (optional dev
+  build), use it for B2, B3 and B5: it marks pricing, vs and alternatives pages found
+  or missing for the user's site and each rival.
 - **D3:** compare the profile's owned domains against owned-looking domains in the map.
 - **E1:** yes if `winner_type` is filled for every lost row.
 
